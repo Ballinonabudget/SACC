@@ -76,7 +76,10 @@ _DEFAULT_PARALLEL = max(2, min(4, os.cpu_count() or 4))
 PROXY_PARALLEL    = max(1, int(os.getenv("PROXY_PARALLEL", str(_DEFAULT_PARALLEL))))
 PROXY_HEIGHT      = int(os.getenv("PROXY_HEIGHT", "720"))     # output height in px
 PROXY_BITRATE     = os.getenv("PROXY_BITRATE", "3M")          # target video bitrate
-PROXY_AUDIO_BR    = os.getenv("PROXY_AUDIO_BR", "64k")        # audio bitrate (kept for Gemini price_audio)
+PROXY_AUDIO_BR    = os.getenv("PROXY_AUDIO_BR", "64k")        # audio bitrate, only used when PROXY_KEEP_AUDIO=1
+# Proxies go to Gemini, which bills audio tokens. Spoken words are Nitty's Wiki's job
+# (free local Whisper, see ALLIANCE.md), so proxies are muted unless PROXY_KEEP_AUDIO=1.
+PROXY_KEEP_AUDIO  = os.getenv("PROXY_KEEP_AUDIO", "0").strip().lower() in ("1", "true", "yes")
 ENCODE_TIMEOUT    = int(os.getenv("ENCODE_TIMEOUT", "600"))   # per-clip ffmpeg timeout in seconds
 
 
@@ -133,9 +136,10 @@ def _encode_args(src_path: str, dst_path: str, video_encoder: str) -> list[str]:
     Robustness notes:
       -fflags +genpts        : regenerate presentation timestamps (some
                                 Sony a6300 files have non-monotonic PTS)
-      -map 0:v:0 -map 0:a?   : take only the first video stream and any
-                                audio streams. Skips data/timecode tracks
-                                that confuse hardware encoders.
+      -map 0:v:0             : take only the first video stream. Skips
+                                data/timecode tracks that confuse hardware
+                                encoders. Audio is dropped (-an) unless
+                                PROXY_KEEP_AUDIO=1.
       -allow_sw 1            : videotoolbox-only; permits fallback to
                                 software when the hardware path can't
                                 build a session for a given clip.
@@ -151,7 +155,10 @@ def _encode_args(src_path: str, dst_path: str, video_encoder: str) -> list[str]:
         "-fflags", "+genpts",
         "-i", src_path,
         "-map", "0:v:0",
-        "-map", "0:a?",
+    ]
+    if PROXY_KEEP_AUDIO:
+        cmd += ["-map", "0:a?"]
+    cmd += [
         "-c:v", video_encoder,
     ]
     # videotoolbox encoders only — allow software fallback when the
@@ -164,9 +171,12 @@ def _encode_args(src_path: str, dst_path: str, video_encoder: str) -> list[str]:
         "-b:v", PROXY_BITRATE,
         "-tag:v", tag,
         "-vf", f"scale=-2:{PROXY_HEIGHT}",
-        "-c:a", "aac",
-        "-b:a", PROXY_AUDIO_BR,
-        "-ac", "1",
+    ]
+    if PROXY_KEEP_AUDIO:
+        cmd += ["-c:a", "aac", "-b:a", PROXY_AUDIO_BR, "-ac", "1"]
+    else:
+        cmd += ["-an"]          # muted: Gemini sees pictures only
+    cmd += [
         "-movflags", "+faststart",
         dst_path,
     ]
@@ -409,6 +419,7 @@ if __name__ == "__main__":
     print(f"[compress] PROXY_PARALLEL    = {PROXY_PARALLEL}")
     print(f"[compress] PROXY_HEIGHT      = {PROXY_HEIGHT}")
     print(f"[compress] PROXY_BITRATE     = {PROXY_BITRATE}")
+    print(f"[compress] PROXY_KEEP_AUDIO  = {PROXY_KEEP_AUDIO}")
     print(f"[compress] Test folder       = {test_folder}")
     out = run_compression(test_folder)
     for r in out:
