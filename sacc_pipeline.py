@@ -74,6 +74,7 @@ from gemini_pipeline    import analyze_sneaker_video
 from fcp_namer          import run_fcp_renamer, LOCATION_DB
 from metadata_extractor import extract_locations_batch, dominant_loc_code
 from venue_anchor       import scan_folder_anchor
+from local_spoken_price import fill_spoken_price
 
 # ── Constants ─────────────────────────────────────────────────────────────────
 SYNOLOGY_ROOT = os.getenv("SACC_ROOT",  "/Volumes/Team Bank 12/SACC")
@@ -539,6 +540,9 @@ def stage_vertex(compress_results, dest_dir):
         if result.get("error"):
             print(f"  [vertex] ERROR: {result['error']}")
             continue
+
+        # ── Spoken price, free + local (Gemini no longer hears muted proxies) ─
+        fill_spoken_price(result)
 
         # ── Stage 7: KicksDB enrichment with v2.1 ↔ legacy bridging ──────
         sku = result.get("sku_visible") or ""

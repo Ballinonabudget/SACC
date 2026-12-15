@@ -115,8 +115,14 @@ def _new_client():
 #
 # Output: a flat JSON with the v2.1 schema keys defined in _parse_response.
 #
+# Audio (2026-12-14, ALLIANCE.md): proxies are muted, so Gemini is not billed
+# for audio and is not asked to listen. Spoken prices and place talk come from
+# Nitty's Wiki (free local Whisper). price_audio stays in the schema for old
+# rows but is always "" from Gemini now.
+#
 _ANALYSIS_PROMPT = """
-Watch this short video clip carefully — both video and audio. You are
+Watch this short video clip carefully. It has no sound on purpose; judge
+from the pictures only. You are
 reporting EYES-ONLY observations, not inferences. Return ONLY a JSON
 object (no markdown fences, no commentary) with exactly these fields:
 
@@ -161,7 +167,6 @@ VENUE (only when venue_visible = true; helps Stage 9 verify anchor)
 PRICING (any visible pricing evidence)
   price_retail    — MSRP visible on hang tag / shelf label (e.g. "$190"). "" if none.
   price_observed  — current selling price on tag / sticker (e.g. "$59"). "" if none.
-  price_audio     — any price mentioned verbally in audio (transcribe exactly). "" if silent.
   price_type      — "retail" | "outlet" | "sale" | "hash_wall" | "unknown" | ""
   is_hash_wall    — true only when colored sticker dots or a discount wall
                     are explicitly visible.
@@ -176,7 +181,7 @@ EVENTS
                     Empty list if none.
 
 Rules:
-- Report only what is visibly or audibly present. No inferences.
+- Report only what is visibly present. No inferences.
 - If a field cannot be determined, use "" (empty string) for text fields,
   [] for lists, false for booleans, "unknown" for the enum fields where
   noted.
@@ -195,7 +200,6 @@ Example:
   "brand_environment": "Unknown",
   "price_retail": "$190",
   "price_observed": "$59",
-  "price_audio": "$59",
   "price_type": "hash_wall",
   "is_hash_wall": true,
   "drop_events": []
@@ -397,7 +401,7 @@ def _parse_response(raw_text):
       brand_environment   str   — Nike-only | Multi-brand | Adidas-focused | Unknown
       price_retail        str   — MSRP if visible
       price_observed      str   — current selling price
-      price_audio         str   — price spoken in audio
+      price_audio         str   — legacy; always "" now (spoken prices come from Nitty's Wiki)
       price_type          str   — retail | outlet | sale | hash_wall | unknown | ""
       is_hash_wall        bool
       drop_events         list  — {timestamp_sec, confidence, sku, notes}
