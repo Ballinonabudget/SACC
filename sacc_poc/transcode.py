@@ -21,6 +21,9 @@ class ProxyConfig:
     crf: int = 23
     max_video_bitrate: str = "4M"
     audio_bitrate: str = "96k"
+    # Proxies go to Gemini, which bills audio. Muted unless PROXY_KEEP_AUDIO=1
+    # (same switch as compress_jordans.py; see ALLIANCE.md).
+    keep_audio: bool = False
     max_dispatch_bytes: int = 64 * 1024 * 1024
     concurrency: int = 2
     timeout_seconds: int = 1800
@@ -35,6 +38,7 @@ class ProxyConfig:
             crf=int(os.getenv("SACC_PROXY_CRF", "23")),
             max_video_bitrate=os.getenv("SACC_PROXY_MAX_BITRATE", "4M"),
             audio_bitrate=os.getenv("SACC_PROXY_AUDIO_BITRATE", "96k"),
+            keep_audio=os.getenv("PROXY_KEEP_AUDIO", "0").strip().lower() in ("1", "true", "yes"),
             max_dispatch_bytes=int(float(os.getenv("SACC_MAX_DISPATCH_MB", "64")) * 1024 * 1024),
             concurrency=max(1, int(os.getenv("SACC_TRANSCODE_CONCURRENCY", "2"))),
             timeout_seconds=max(60, int(os.getenv("SACC_TRANSCODE_TIMEOUT", "1800"))),
@@ -62,6 +66,9 @@ class AsyncFFmpegTranscoder:
     def command(self, source: Path, destination: Path) -> list[str]:
         c = self.config
         scale = f"scale=-2:'min({c.target_height},ih)'"
+        audio_map = ["-map", "0:a?"] if c.keep_audio else []
+        audio_out = (["-c:a", "aac", "-b:a", c.audio_bitrate, "-ac", "1"]
+                     if c.keep_audio else ["-an"])
         return [
             self.ffmpeg,
             "-y",
@@ -70,7 +77,7 @@ class AsyncFFmpegTranscoder:
             "-fflags", "+genpts",
             "-i", str(source),
             "-map", "0:v:0",
-            "-map", "0:a?",
+            *audio_map,
             "-vf", scale,
             "-c:v", "libx264",
             "-preset", "medium",
@@ -78,9 +85,7 @@ class AsyncFFmpegTranscoder:
             "-maxrate", c.max_video_bitrate,
             "-bufsize", c.max_video_bitrate,
             "-pix_fmt", "yuv420p",
-            "-c:a", "aac",
-            "-b:a", c.audio_bitrate,
-            "-ac", "1",
+            *audio_out,
             "-movflags", "+faststart",
             str(destination),
         ]
